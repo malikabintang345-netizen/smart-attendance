@@ -9,6 +9,11 @@ from urllib.parse import urlencode
 st.set_page_config(page_title="Smart Attendance", page_icon="📋", layout="wide")
 DB = "absensi.db"
 
+
+# ==============================
+# DATABASE
+# ==============================
+
 def siapkan_database():
     conn = sqlite3.connect(DB)
     conn.execute("""
@@ -28,6 +33,7 @@ def siapkan_database():
     conn.commit()
     conn.close()
 
+
 def simpan_absensi(sesi, nim, nama, kelas):
     conn = sqlite3.connect(DB)
     try:
@@ -44,6 +50,7 @@ def simpan_absensi(sesi, nim, nama, kelas):
     finally:
         conn.close()
 
+
 def baca_absensi(sesi):
     conn = sqlite3.connect(DB)
     data = conn.execute(
@@ -54,10 +61,19 @@ def baca_absensi(sesi):
     conn.close()
     return data
 
+
+# ==============================
+# APLIKASI
+# ==============================
+
 siapkan_database()
 st.title("📋 Smart Attendance QR Code")
 
 sesi_url = st.query_params.get("sesi")
+
+# ==============================
+# FORM MAHASISWA
+# ==============================
 
 if sesi_url:
     st.subheader("Form Absensi Mahasiswa")
@@ -82,8 +98,13 @@ if sesi_url:
         else:
             st.error("NIM, nama, dan kelas wajib diisi.")
 
+# ==============================
+# DASHBOARD DOSEN
+# ==============================
+
 else:
     st.subheader("Dashboard Dosen")
+
     sesi = st.text_input("Nama sesi / mata kuliah", "PBO-Pertemuan-1")
     public_url = st.text_input(
         "Alamat website publik aplikasi",
@@ -101,23 +122,64 @@ else:
 
         st.markdown("### QR Code Absensi")
         st.image(buffer.getvalue(), width=230)
-        st.caption("Mahasiswa dapat scan QR ini dari jaringan internet mana pun yang dapat mengakses website.")
+        st.caption("Mahasiswa dapat scan QR ini melalui jaringan internet.")
         st.code(alamat)
 
-        st.markdown("### Daftar Kehadiran")
-        data = baca_absensi(nama_sesi)
-        st.metric("Jumlah Mahasiswa Hadir", len(data))
+        st.divider()
+        st.markdown("### Ringkasan Kehadiran")
 
+        data = baca_absensi(nama_sesi)
+        jumlah_hadir = len(data)
+
+        st.metric("Jumlah Mahasiswa Hadir", jumlah_hadir)
+        st.caption("Dashboard menampilkan ringkasan kehadiran.")
+
+        # Daftar NIM yang sudah absen
+        st.markdown("### NIM yang Sudah Absen")
         if data:
+            daftar_nim = [row[0] for row in data]
+            st.write(", ".join(daftar_nim))
+        else:
+            st.info("Belum ada NIM yang melakukan absensi.")
+
+        st.divider()
+        st.markdown("### Pencarian Data Mahasiswa")
+
+        kata_kunci = st.text_input(
+            "Cari berdasarkan NIM atau nama",
+            placeholder="Masukkan NIM atau nama mahasiswa..."
+        )
+        st.caption("Dosen dapat mencari data mahasiswa tertentu.")
+
+        if kata_kunci.strip():
+            kata = kata_kunci.strip().lower()
+            hasil_cari = [
+                row for row in data
+                if kata in str(row[0]).lower()
+                or kata in str(row[1]).lower()
+            ]
+        else:
+            hasil_cari = data
+
+        st.markdown("### Daftar Kehadiran Mahasiswa")
+
+        if hasil_cari:
+            data_tampil = [
+                {"NIM": row[0], "Nama": row[1], "Kelas": row[2], "Waktu": row[3]}
+                for row in hasil_cari
+            ]
             st.dataframe(
-                [{"NIM": r[0], "Nama": r[1], "Kelas": r[2], "Waktu": r[3]} for r in data],
+                data_tampil,
                 use_container_width=True,
                 hide_index=True
             )
+            st.caption(f"Menampilkan {len(hasil_cari)} dari {jumlah_hadir} mahasiswa hadir.")
+
             output = io.StringIO()
             writer = csv.writer(output)
             writer.writerow(["NIM", "Nama", "Kelas", "Waktu"])
-            writer.writerows(data)
+            writer.writerows(hasil_cari)
+
             st.download_button(
                 "Download daftar hadir CSV",
                 output.getvalue().encode("utf-8-sig"),
@@ -125,6 +187,10 @@ else:
                 mime="text/csv"
             )
         else:
-            st.info("Belum ada mahasiswa yang hadir.")
+            if kata_kunci.strip():
+                st.warning("Mahasiswa dengan NIM atau nama tersebut tidak ditemukan.")
+            else:
+                st.info("Belum ada mahasiswa yang hadir.")
+
     else:
         st.info("Masukkan alamat website publik setelah aplikasi berhasil di-deploy.")
